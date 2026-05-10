@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Diet Plan — GymGenAI{% endblock %}
+{% block body %}
+{% from "sidebar.html" import sidebar %}
+<div class="app">
+  {{ sidebar('diet-plan') }}
+  <div class="main">
+    <div class="page-title">AI Diet Plan</div>
+
+    <!-- Generate card -->
+    <div class="card">
+      <h3>Generate 7-Day Plan</h3>
+      <p style="color:#64748b;font-size:.9rem;margin-bottom:16px">Personalized based on your profile. Add a custom request to tailor it further.</p>
+      <div class="form-group">
+        <label>Custom Request <span style="color:#64748b;font-size:.78rem">(optional)</span></label>
+        <textarea id="custom-request" placeholder="e.g. I prefer vegetarian meals, avoid dairy, focus on high protein, budget-friendly foods, Indian cuisine..." style="min-height:70px"></textarea>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="btn btn-primary" onclick="generatePlan()" id="gen-btn">⚡ Generate New Plan</button>
+        <span id="gen-spinner" style="display:none"><span class="spinner"></span> Generating plan, please wait...</span>
+      </div>
+      <div id="gen-error" class="alert alert-error" style="display:none;margin-top:12px"></div>
+    </div>
+
+    <!-- Plan display -->
+    <div id="plan-content"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+
+async function generatePlan() {
+  const btn = document.getElementById('gen-btn');
+  const spinner = document.getElementById('gen-spinner');
+  const errEl = document.getElementById('gen-error');
+  const customRequest = document.getElementById('custom-request').value.trim();
+  btn.disabled = true;
+  spinner.style.display = 'inline';
+  errEl.style.display = 'none';
+  document.getElementById('plan-content').innerHTML = '';
+
+  const r = await apiFetch('/diet/plan/generate', {
+    method: 'POST',
+    body: JSON.stringify({ custom_request: customRequest })
+  });
+  btn.disabled = false;
+  spinner.style.display = 'none';
+  if (!r) return;
+  if (!r.ok) {
+    let msg = 'Failed to generate plan.';
+    try { const d = await r.json(); msg = d.detail || JSON.stringify(d); } catch {}
+    errEl.textContent = msg;
+    errEl.style.display = 'block';
+    return;
+  }
+  const data = await r.json();
+  renderPlan(data.content || 'No response received from AI.');
+  renderPlan(data.content);
+}
+
+async function loadPlan() {
+  const r = await apiFetch('/diet/plan');
+  if (!r) return;
+  const data = await r.json();
+  if (data && data.plan_json && data.plan_json.raw) {
+    renderPlan(data.plan_json.raw);
+  } else {
+    document.getElementById('plan-content').innerHTML = `
+      <div class="card" style="color:#64748b;text-align:center;padding:40px">
+        <div style="font-size:2rem;margin-bottom:12px">🥗</div>
+        <div>No plan yet. Add a custom request above and click <strong style="color:#e2e8f0">Generate New Plan</strong>.</div>
+      </div>`;
+  }
+}
+
+function renderPlan(content) {
+  // Format the raw text into readable HTML
+  const lines = content.split('\n');
+  let html = '';
+  let inDay = false;
+
+  for (let line of lines) {
+    line = line.trim();
+    if (!line) continue;
+
+    // Day headers
+    if (/^day\s*\d+/i.test(line)) {
+      if (inDay) html += '</div></div>';
+      html += `<div class="card" style="margin-bottom:16px">
+        <h3 style="color:#a5b4fc;margin-bottom:12px">📅 ${escHtml(line)}</h3>
+        <div style="display:flex;flex-direction:column;gap:8px">`;
+      inDay = true;
+    }
+    // Meal type headers (Breakfast, Lunch, Dinner, Snack)
+    else if (/^(breakfast|lunch|dinner|snack)/i.test(line)) {
+      const icon = line.toLowerCase().startsWith('breakfast') ? '🌅' :
+                   line.toLowerCase().startsWith('lunch') ? '☀️' :
+                   line.toLowerCase().startsWith('dinner') ? '🌙' : '🍎';
+      html += `<div style="background:#1a1d27;border-radius:8px;padding:10px 14px;border-left:3px solid #6366f1">
+        <div style="font-weight:600;color:#e2e8f0;margin-bottom:4px">${icon} ${escHtml(line)}</div>`;
+    }
+    // Bullet or dash items
+    else if (/^[-•*]/.test(line)) {
+      html += `<div style="font-size:.85rem;color:#94a3b8;padding-left:8px">• ${escHtml(line.replace(/^[-•*]\s*/,''))}</div>`;
+    }
+    // Calorie/macro summary lines
+    else if (/kcal|calorie|protein|carbs|fats|macro/i.test(line)) {
+      html += `<div style="font-size:.82rem;color:#6ee7b7;padding-left:8px;margin-top:2px">📊 ${escHtml(line)}</div></div>`;
+    }
+    // Regular content lines
+    else {
+      html += `<div style="font-size:.85rem;color:#94a3b8;padding-left:8px">${escHtml(line)}</div>`;
+    }
+  }
+  if (inDay) html += '</div></div>';
+
+  // Fallback — if no day headers found, just render as readable text
+  if (!html.includes('📅')) {
+    const safe = content.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
+      .replace(/\n/g,'<br>');
+    html = `<div class="card"><div style="font-size:.9rem;line-height:1.8;color:#cbd5e1;white-space:normal">${safe}</div></div>`;
+  }
+
+  document.getElementById('plan-content').innerHTML = html;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+loadPlan();
+</script>
+{% endblock %}

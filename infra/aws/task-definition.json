@@ -1,0 +1,45 @@
+{
+  "family": "gymgenai-task",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsTaskExecutionRole",
+  "containerDefinitions": [
+    {
+      "name": "gymgenai-backend",
+      "image": "<ECR_REGISTRY>/gymgenai-backend:latest",
+      "portMappings": [
+        { "containerPort": 8000, "protocol": "tcp" }
+      ],
+      "essential": true,
+      "environment": [
+        { "name": "APP_ENV", "value": "prod" },
+        { "name": "PORT",    "value": "8000" },
+        { "name": "PAYMENT_PROVIDER", "value": "none" }
+      ],
+      "secrets": [
+        { "name": "DATABASE_URL",           "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:gymgenai/DATABASE_URL" },
+        { "name": "JWT_SECRET",             "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:gymgenai/JWT_SECRET" },
+        { "name": "AZURE_OPENAI_ENDPOINT",  "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:gymgenai/AZURE_OPENAI_ENDPOINT" },
+        { "name": "AZURE_OPENAI_API_KEY",   "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:gymgenai/AZURE_OPENAI_API_KEY" },
+        { "name": "AZURE_OPENAI_DEPLOYMENT","valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:gymgenai/AZURE_OPENAI_DEPLOYMENT" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/gymgenai",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "healthCheck": {
+        "command": ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"],
+        "interval": 30,
+        "timeout": 10,
+        "retries": 3,
+        "startPeriod": 15
+      }
+    }
+  ]
+}

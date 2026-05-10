@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% block title %}Ask Trainer — GymGenAI{% endblock %}
+{% block head %}
+<style>
+body { overflow: hidden; }
+.chat-page {
+  position: fixed;
+  top: 0; left: 220px; right: 0; bottom: 0;
+  display: flex;
+  overflow: hidden;
+  background: #0f1117;
+}
+.history-panel {
+  width: 250px;
+  min-width: 250px;
+  max-width: 250px;
+  background: #13151f;
+  border-right: 1px solid #2d3148;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.history-header {
+  padding: 16px 14px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #2d3148;
+  flex-shrink: 0;
+}
+.sessions-list {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 6px;
+  width: 250px;
+}
+.session-item {
+  padding: 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+  transition: all .15s;
+  box-sizing: border-box;
+  width: 100%;
+}
+.session-item:hover { background: #1a1d27; }
+.session-item.active { background: #252840; border-color: #6366f1; }
+.session-preview {
+  font-size: .82rem;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+  display: block;
+}
+.session-meta { font-size: .72rem; color: #64748b; margin-top: 3px; }
+.chat-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+.chat-topbar {
+  padding: 14px 20px;
+  border-bottom: 1px solid #2d3148;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  background: #1a1d27;
+}
+.chat-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.msg-row { width: 100%; box-sizing: border-box; display: flex; }
+.msg-row.row-user { justify-content: flex-end; }
+.msg-row.row-assistant { justify-content: flex-start; }
+.chat-body .msg {
+  max-width: 70%;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: .9rem;
+  line-height: 1.6;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  text-align: left;
+}
+.chat-body .msg-user {
+  background: #6366f1;
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+.chat-body .msg-assistant {
+  background: #252840;
+  color: #e2e8f0;
+  border-bottom-left-radius: 4px;
+}
+.chat-body .msg-assistant ul { margin: .4em 0 .4em 1.4em; padding: 0; }
+.chat-body .msg-assistant li { margin-bottom: .2em; }
+.chat-body .msg-assistant strong { color: #a5b4fc; }
+/* override base .msg which has no display set */
+.chat-body .msg { display: block; }
+.chat-footer {
+  padding: 12px 16px;
+  border-top: 1px solid #2d3148;
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+  background: #1a1d27;
+}
+.chat-footer input {
+  flex: 1;
+  padding: 12px 16px;
+  background: #252840;
+  border: 1px solid #2d3148;
+  border-radius: 8px;
+  color: #e2e8f0;
+  font-size: .9rem;
+  outline: none;
+}
+.chat-footer input:focus { border-color: #6366f1; }
+@media(max-width:768px) {
+  .chat-page { left: 60px; }
+  .history-panel { width: 160px; min-width: 160px; }
+}
+</style>
+{% endblock %}
+{% block body %}
+{% from "sidebar.html" import sidebar %}
+{{ sidebar('chat') }}
+
+<div class="chat-page">
+  <div class="history-panel">
+    <div class="history-header">
+      <span style="font-weight:600;color:#e2e8f0;font-size:.92rem">💬 History</span>
+      <button class="btn btn-primary btn-sm" onclick="newChat()" style="font-size:.75rem;padding:4px 10px">+ New</button>
+    </div>
+    <div class="sessions-list" id="sessions-list">
+      <div style="color:#64748b;font-size:.82rem;padding:8px">Loading...</div>
+    </div>
+  </div>
+
+  <div class="chat-area">
+    <div class="chat-topbar">
+      <span style="font-size:1.05rem;font-weight:700;color:#f1f5f9">Ask Trainer 💪</span>
+      <span id="session-label" style="font-size:.78rem;color:#64748b"></span>
+    </div>
+    <div class="chat-body" id="chat-messages">
+      <div class="msg-row row-assistant"><div class="msg msg-assistant">Hi! I'm <strong>Ask Trainer</strong>, your personal nutrition &amp; fitness coach. Ask me anything about calories, macros, meal planning, or your fitness goals. 🏋️</div></div>
+    </div>
+    <div class="chat-footer">
+      <input id="chat-input" placeholder="Ask anything about nutrition, diet, macros..." onkeydown="if(event.key==='Enter'&&!event.shiftKey)sendMsg()"/>
+      <button class="btn btn-primary" onclick="sendMsg()" id="send-btn">Send</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+let sessionId = null;
+
+async function loadSessions() {
+  const r = await apiFetch('/chat/sessions');
+  if (!r) return;
+  const sessions = await r.json();
+  const el = document.getElementById('sessions-list');
+  if (!sessions.length) {
+    el.innerHTML = '<div style="color:#64748b;font-size:.82rem;padding:8px">No history yet.<br>Start a conversation!</div>';
+    return;
+  }
+  el.innerHTML = sessions.map(s => {
+    const d = new Date(s.started_at);
+    const date = d.toLocaleDateString([], {month:'short', day:'numeric'});
+    const time = d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+    const active = s.id === sessionId ? 'active' : '';
+    const preview = s.preview.replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,' ');
+    return `<div class="session-item ${active}" onclick="loadSession('${s.id}')" id="sess-${s.id}">
+      <div class="session-preview">${preview}</div>
+      <div class="session-meta">${date} ${time} &middot; ${s.message_count} msgs</div>
+    </div>`;
+  }).join('');
+}
+
+async function loadSession(id) {
+  sessionId = id;
+  document.getElementById('session-label').textContent = 'Loading...';
+  const r = await apiFetch(`/chat/sessions/${id}/messages`);
+  if (!r || !r.ok) return;
+  const messages = await r.json();
+  const el = document.getElementById('chat-messages');
+  el.innerHTML = '';
+  if (!messages.length) {
+    appendMsg('assistant', "Hi! I'm Ask Trainer. Ask me anything 💪");
+  } else {
+    messages.forEach(m => appendMsg(m.role, m.content));
+  }
+  scrollBottom();
+  const d = messages[0] ? new Date(messages[0].created_at).toLocaleDateString() : '';
+  document.getElementById('session-label').textContent = d ? `Session · ${d}` : '';
+  loadSessions();
+}
+
+function newChat() {
+  sessionId = null;
+  document.getElementById('chat-messages').innerHTML = '';
+  appendMsg('assistant', "Hi! I'm Ask Trainer, your personal nutrition & fitness coach. Ask me anything about calories, macros, meal planning, or your fitness goals. 🏋️");
+  document.getElementById('session-label').textContent = '';
+  loadSessions();
+}
+
+async function sendMsg() {
+  const input = document.getElementById('chat-input');
+  const content = input.value.trim();
+  if (!content) return;
+  input.value = '';
+  document.getElementById('send-btn').disabled = true;
+
+  appendMsg('user', content);
+  const bubble = appendMsg('assistant', '');
+  bubble.innerHTML = '<span class="spinner"></span>';
+
+  const body = { content };
+  if (sessionId) body.session_id = sessionId;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 60000);
+
+  try {
+    const response = await fetch('/chat/stream', {
+      method: 'POST',
+      headers: { ...authHeaders() },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      bubble.textContent = 'Error connecting to Ask Trainer. Please try again.';
+      document.getElementById('send-btn').disabled = false;
+      return;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '', fullText = '', firstChunk = true;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const data = line.slice(6);
+        if (data === '[DONE]') {
+          clearTimeout(timeout);
+          document.getElementById('send-btn').disabled = false;
+          loadSessions();
+          break;
+        }
+        if (data.startsWith('__session__')) {
+          sessionId = data.replace('__session__', '');
+          document.getElementById('session-label').textContent = 'New session';
+          continue;
+        }
+        if (firstChunk) { bubble.textContent = ''; firstChunk = false; }
+        fullText += data;
+        bubble.textContent = fullText;
+        scrollBottom();
+      }
+    }
+  } catch (err) {
+    clearTimeout(timeout);
+    bubble.textContent = err.name === 'AbortError'
+      ? 'Ask Trainer took too long to respond. Please try again.'
+      : 'Connection error: ' + err.message;
+    document.getElementById('send-btn').disabled = false;
+  }
+}
+
+function appendMsg(role, content) {
+  const row = document.createElement('div');
+  row.className = 'msg-row row-' + role;
+  const el = document.createElement('div');
+  el.className = 'msg msg-' + role;
+  el.textContent = content.replace(/\n/g, ' ').trim();
+  row.appendChild(el);
+  document.getElementById('chat-messages').appendChild(row);
+  scrollBottom();
+  return el;
+}
+
+function scrollBottom() {
+  const c = document.getElementById('chat-messages');
+  c.scrollTop = c.scrollHeight;
+}
+
+loadSessions();
+</script>
+{% endblock %}

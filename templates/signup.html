@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Sign Up — GymGenAI{% endblock %}
+{% block body %}
+<div class="auth-wrap">
+  <div class="auth-box" style="max-width:520px">
+    <h1>&#127947; GymGenAI</h1>
+    <p>Create your account</p>
+    <div id="err" class="alert alert-error" style="display:none"></div>
+    <div class="grid-2">
+      <div class="form-group"><label>Full Name</label><input id="name" placeholder="John Doe"/></div>
+      <div class="form-group"><label>Email</label><input id="email" type="email" placeholder="you@example.com"/></div>
+      <div class="form-group"><label>Password</label><input id="password" type="password" placeholder="Min 8 chars"/></div>
+      <div class="form-group"><label>Date of Birth</label><input id="dob" type="date"/></div>
+      <div class="form-group"><label>Gender</label>
+        <select id="gender"><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select>
+      </div>
+      <div class="form-group"><label>Height (cm)</label><input id="height" type="number" placeholder="175"/></div>
+      <div class="form-group"><label>Weight (kg)</label><input id="weight" type="number" placeholder="70"/></div>
+      <div class="form-group"><label>Activity Level</label>
+        <select id="activity">
+          <option value="sedentary">Sedentary</option>
+          <option value="light">Light</option>
+          <option value="moderate" selected>Moderate</option>
+          <option value="very_active">Very Active</option>
+        </select>
+      </div>
+      <div class="form-group"><label>Goal</label>
+        <select id="goal">
+          <option value="loss">Weight Loss</option>
+          <option value="maintain" selected>Maintain</option>
+          <option value="gain">Muscle Gain</option>
+        </select>
+      </div>
+      <div class="form-group"><label>Dietary Preference</label>
+        <select id="dietary">
+          <option value="non-veg">Non-Veg</option>
+          <option value="veg">Vegetarian</option>
+          <option value="vegan">Vegan</option>
+          <option value="eggetarian">Eggetarian</option>
+        </select>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-full" onclick="doSignup()">Create Account</button>
+    <p style="margin-top:16px;text-align:center;font-size:.85rem;color:#64748b">
+      Already have an account? <a href="/ui/login" style="color:#6366f1">Sign in</a>
+    </p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+async function doSignup(){
+  const err=document.getElementById('err');
+  err.style.display='none';
+  const body={
+    name:document.getElementById('name').value.trim(),
+    email:document.getElementById('email').value.trim(),
+    password:document.getElementById('password').value,
+    dob:document.getElementById('dob').value,
+    gender:document.getElementById('gender').value,
+    height_cm:parseFloat(document.getElementById('height').value),
+    weight_kg:parseFloat(document.getElementById('weight').value),
+    activity_level:document.getElementById('activity').value,
+    goal:document.getElementById('goal').value,
+    dietary_prefs:document.getElementById('dietary').value,
+    allergies:[],
+  };
+  const r=await fetch('/auth/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await r.json();
+  if(!r.ok){err.textContent=data.detail||'Signup failed';err.style.display='block';return}
+  localStorage.setItem('token',data.access_token);
+  const me=await fetch('/auth/me',{headers:{'Authorization':'Bearer '+data.access_token}});
+  localStorage.setItem('user',JSON.stringify(await me.json()));
+  location.href='/ui/dashboard';
+}
+</script>
+{% endblock %}

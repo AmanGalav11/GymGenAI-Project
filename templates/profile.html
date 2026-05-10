@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Profile — GymGenAI{% endblock %}
+{% block body %}
+{% from "sidebar.html" import sidebar %}
+<div class="app">
+  {{ sidebar('profile') }}
+  <div class="main">
+    <div class="page-title">My Profile</div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Personal Info</h3>
+        <div id="msg" class="alert" style="display:none;margin-bottom:16px"></div>
+        <div class="form-group"><label>Gender</label>
+          <select id="gender"><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select>
+        </div>
+        <div class="form-group"><label>Date of Birth</label><input id="dob" type="date"/></div>
+        <div class="form-group"><label>Height (cm)</label><input id="height" type="number" placeholder="175"/></div>
+        <div class="form-group"><label>Weight (kg)</label><input id="weight" type="number" placeholder="70"/></div>
+        <div class="form-group"><label>Activity Level</label>
+          <select id="activity">
+            <option value="sedentary">Sedentary</option>
+            <option value="light">Light</option>
+            <option value="moderate">Moderate</option>
+            <option value="very_active">Very Active</option>
+          </select>
+        </div>
+        <div class="form-group"><label>Goal</label>
+          <select id="goal">
+            <option value="loss">Weight Loss</option>
+            <option value="maintain">Maintain</option>
+            <option value="gain">Muscle Gain</option>
+          </select>
+        </div>
+        <div class="form-group"><label>Dietary Preference</label>
+          <select id="dietary">
+            <option value="non-veg">Non-Veg</option>
+            <option value="veg">Vegetarian</option>
+            <option value="vegan">Vegan</option>
+            <option value="eggetarian">Eggetarian</option>
+          </select>
+        </div>
+        <button class="btn btn-primary btn-full" onclick="saveProfile()">Save Changes</button>
+      </div>
+      <div class="card">
+        <h3>Calorie Targets</h3>
+        <div id="targets-info" style="color:#64748b;font-size:.9rem">Loading...</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+
+async function loadProfile(){
+  const [pr,tr]=await Promise.all([apiFetch('/profile'),apiFetch('/targets')]);
+  if(!pr)return;
+  const p=await pr.json();
+  const t=await tr.json();
+
+  if(p.gender) document.getElementById('gender').value=p.gender;
+  if(p.dob) document.getElementById('dob').value=p.dob;
+  if(p.height_cm) document.getElementById('height').value=p.height_cm;
+  if(p.weight_kg) document.getElementById('weight').value=p.weight_kg;
+  if(p.activity_level) document.getElementById('activity').value=p.activity_level;
+  if(p.goal) document.getElementById('goal').value=p.goal;
+  if(p.dietary_prefs) document.getElementById('dietary').value=p.dietary_prefs;
+
+  if(t.target_calories){
+    document.getElementById('targets-info').innerHTML=`
+      <div style="display:grid;gap:12px">
+        ${row('Target Calories',Math.round(t.target_calories)+' kcal')}
+        ${row('TDEE',Math.round(t.tdee)+' kcal')}
+        ${row('Protein',Math.round(t.protein_g)+'g')}
+        ${row('Carbs',Math.round(t.carbs_g)+'g')}
+        ${row('Fats',Math.round(t.fats_g)+'g')}
+      </div>
+      <p style="margin-top:16px;font-size:.8rem;color:#475569">Targets are recomputed automatically when you save profile changes.</p>`;
+  } else {
+    document.getElementById('targets-info').innerHTML='<div style="color:#64748b">No targets yet. Save your profile to compute them.</div>';
+  }
+}
+
+function row(label,val){return`<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #2d3148"><span style="color:#64748b">${label}</span><strong style="color:#e2e8f0">${val}</strong></div>`}
+
+async function saveProfile(){
+  const msg=document.getElementById('msg');
+  msg.style.display='none';
+  const body={
+    gender:document.getElementById('gender').value,
+    dob:document.getElementById('dob').value||null,
+    height_cm:parseFloat(document.getElementById('height').value)||null,
+    weight_kg:parseFloat(document.getElementById('weight').value)||null,
+    activity_level:document.getElementById('activity').value,
+    goal:document.getElementById('goal').value,
+    dietary_prefs:document.getElementById('dietary').value,
+  };
+  const r=await apiFetch('/profile',{method:'PUT',body:JSON.stringify(body)});
+  if(!r)return;
+  if(r.ok){
+    msg.className='alert alert-success';msg.textContent='Profile saved! Targets recomputed.';msg.style.display='block';
+    loadProfile();
+  } else {
+    const d=await r.json();msg.className='alert alert-error';msg.textContent=d.detail||'Error';msg.style.display='block';
+  }
+}
+loadProfile();
+</script>
+{% endblock %}

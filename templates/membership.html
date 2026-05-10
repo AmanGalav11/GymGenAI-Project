@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Membership — GymGenAI{% endblock %}
+{% block body %}
+{% from "sidebar.html" import sidebar %}
+<div class="app">
+  {{ sidebar('membership') }}
+  <div class="main">
+    <div class="page-title">Membership</div>
+    <div id="msg" class="alert" style="display:none;margin-bottom:16px"></div>
+    <div class="card">
+      <h3>Current Status</h3>
+      <div id="mem-status" style="color:#64748b">Loading...</div>
+    </div>
+    <div class="card">
+      <h3>Available Plans</h3>
+      <div id="plans-list" style="color:#64748b">Loading...</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+
+async function load(){
+  const mr = await apiFetch('/membership');
+  if(!mr)return;
+  const mem = await mr.json();
+  const statusMap={trial:'badge-yellow',active:'badge-green',canceled:'badge-red'};
+  document.getElementById('mem-status').innerHTML=`
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+      <span class="badge ${statusMap[mem.status]||'badge-blue'}" style="font-size:.9rem;padding:6px 16px">${mem.status.toUpperCase()}</span>
+      ${mem.is_trial_active?'<span style="color:#34d399;font-size:.85rem">Trial active until '+mem.trial_end_date+'</span>':''}
+    </div>
+    <div style="font-size:.85rem;color:#64748b">Started: ${mem.start_date}</div>
+    ${mem.status!=='canceled'?`<button class="btn btn-danger btn-sm" style="margin-top:12px" onclick="cancelMembership()">Cancel Membership</button>`:''}
+  `;
+
+  const pr = await apiFetch('/membership/plans');
+  if(pr && pr.ok){
+    const plans=await pr.json();
+    document.getElementById('plans-list').innerHTML=`
+      <div class="grid-3">
+        ${plans.filter(p=>p.is_active).map(p=>`
+          <div style="background:#252840;border-radius:10px;padding:20px;border:1px solid #2d3148;text-align:center">
+            <div style="font-size:1.1rem;font-weight:700;color:#e2e8f0;margin-bottom:8px">${p.name}</div>
+            <div style="font-size:1.8rem;font-weight:700;color:#6366f1;margin-bottom:4px">$${(p.price_cents/100).toFixed(2)}</div>
+            <div style="font-size:.8rem;color:#64748b;margin-bottom:16px">${p.billing_period}</div>
+            <div style="font-size:.85rem;color:#94a3b8;margin-bottom:16px">${p.description||''}</div>
+            <button class="btn btn-primary btn-full" onclick="upgrade('${p.id}')">Upgrade</button>
+          </div>`).join('')}
+      </div>`;
+  }
+}
+
+async function upgrade(planId){
+  const msg=document.getElementById('msg');
+  const r=await apiFetch('/membership/upgrade',{method:'POST',body:JSON.stringify({plan_id:planId})});
+  if(!r)return;
+  const data=await r.json();
+  if(data.url){window.location.href=data.url}
+  else{msg.className='alert alert-error';msg.textContent=data.message||'Payment not configured';msg.style.display='block'}
+}
+
+async function cancelMembership(){
+  if(!confirm('Cancel your membership?'))return;
+  const r=await apiFetch('/membership/cancel',{method:'POST'});
+  if(r&&r.ok){location.reload()}
+}
+load();
+</script>
+{% endblock %}

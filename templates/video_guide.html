@@ -1,0 +1,484 @@
+{% extends "base.html" %}
+{% block title %}Video Guide — GymGenAI{% endblock %}
+{% block head %}
+<style>
+.vg-hero {
+  background: linear-gradient(135deg, #1a1d27 0%, #0f1117 100%);
+  border: 1px solid #2d3148;
+  border-radius: 16px;
+  padding: 32px;
+  margin-bottom: 24px;
+  position: relative;
+  overflow: hidden;
+}
+.vg-hero::before {
+  content: '';
+  position: absolute;
+  top: -60px; right: -60px;
+  width: 200px; height: 200px;
+  background: radial-gradient(circle, rgba(99,102,241,0.15) 0%, transparent 70%);
+  border-radius: 50%;
+}
+.vg-search-wrap {
+  display: flex;
+  gap: 10px;
+  max-width: 600px;
+}
+.vg-search-wrap input {
+  flex: 1;
+  padding: 14px 18px;
+  background: #252840;
+  border: 1px solid #3d4168;
+  border-radius: 10px;
+  color: #e2e8f0;
+  font-size: .95rem;
+  outline: none;
+  transition: border .2s;
+}
+.vg-search-wrap input:focus { border-color: #6366f1; }
+.vg-search-wrap button {
+  padding: 14px 28px;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  border: none;
+  border-radius: 10px;
+  color: #fff;
+  font-size: .95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity .2s;
+  white-space: nowrap;
+}
+.vg-search-wrap button:hover { opacity: .85; }
+.vg-search-wrap button:disabled { opacity: .5; cursor: not-allowed; }
+
+.quick-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.quick-tag {
+  padding: 5px 14px;
+  background: #1e2235;
+  border: 1px solid #2d3148;
+  border-radius: 20px;
+  color: #94a3b8;
+  font-size: .78rem;
+  cursor: pointer;
+  transition: all .2s;
+}
+.quick-tag:hover { background: #6366f1; color: #fff; border-color: #6366f1; }
+
+/* Loading */
+.vg-loading {
+  display: none;
+  text-align: center;
+  padding: 48px 24px;
+  background: #1a1d27;
+  border: 1px solid #2d3148;
+  border-radius: 16px;
+  margin-bottom: 24px;
+}
+.vg-loading .pulse-icon {
+  font-size: 3rem;
+  animation: pulse 1s ease-in-out infinite alternate;
+  display: block;
+  margin-bottom: 16px;
+}
+@keyframes pulse { from { transform: scale(1); opacity: .7; } to { transform: scale(1.15); opacity: 1; } }
+.vg-loading .tip-rotate {
+  font-size: .88rem;
+  color: #64748b;
+  margin-top: 10px;
+  min-height: 22px;
+  transition: opacity .3s;
+}
+
+/* Tips strip */
+.tips-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.tip-card {
+  background: #1a1d27;
+  border: 1px solid #2d3148;
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  transition: border .2s;
+}
+.tip-card:hover { border-color: #6366f1; }
+.tip-card .tip-num {
+  width: 26px; height: 26px;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: .75rem; font-weight: 700; color: #fff;
+  flex-shrink: 0;
+}
+.tip-card .tip-text { font-size: .82rem; color: #cbd5e1; line-height: 1.5; }
+
+/* Video grid */
+.video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 20px;
+  margin-bottom: 24px;
+}
+.video-card {
+  background: #1a1d27;
+  border: 1px solid #2d3148;
+  border-radius: 14px;
+  overflow: hidden;
+  transition: transform .2s, border .2s, box-shadow .2s;
+  cursor: pointer;
+}
+.video-card:hover {
+  transform: translateY(-4px);
+  border-color: #6366f1;
+  box-shadow: 0 8px 32px rgba(99,102,241,.2);
+}
+.video-thumb {
+  position: relative;
+  width: 100%;
+  padding-top: 56.25%;
+  background: #0f1117;
+  overflow: hidden;
+}
+.video-thumb img {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  transition: transform .3s;
+}
+.video-card:hover .video-thumb img { transform: scale(1.05); }
+.play-overlay {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 52px; height: 52px;
+  background: rgba(99,102,241,.9);
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.2rem;
+  transition: background .2s, transform .2s;
+}
+.video-card:hover .play-overlay { background: #6366f1; transform: translate(-50%, -50%) scale(1.1); }
+.video-info { padding: 14px 16px; }
+.video-title {
+  font-size: .88rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin-bottom: 6px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.video-meta { display: flex; align-items: center; justify-content: space-between; }
+.video-channel { font-size: .75rem; color: #6366f1; font-weight: 500; }
+.video-date { font-size: .72rem; color: #475569; }
+.watch-btn {
+  display: block;
+  margin: 10px 16px 14px;
+  padding: 8px;
+  background: #252840;
+  border: 1px solid #2d3148;
+  border-radius: 8px;
+  text-align: center;
+  color: #a5b4fc;
+  font-size: .8rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background .2s, color .2s;
+}
+.watch-btn:hover { background: #6366f1; color: #fff; border-color: #6366f1; }
+
+/* Modal */
+.modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.85);
+  z-index: 1000;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+}
+.modal-overlay.open { display: flex; }
+.modal-box {
+  background: #1a1d27;
+  border: 1px solid #2d3148;
+  border-radius: 16px;
+  width: 90%;
+  max-width: 860px;
+  overflow: hidden;
+  position: relative;
+}
+.modal-close {
+  position: absolute;
+  top: 12px; right: 14px;
+  background: #2d3148;
+  border: none;
+  color: #94a3b8;
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 1rem;
+  z-index: 10;
+  display: flex; align-items: center; justify-content: center;
+  transition: background .2s;
+}
+.modal-close:hover { background: #ef4444; color: #fff; }
+.modal-iframe-wrap {
+  position: relative;
+  padding-top: 56.25%;
+  background: #000;
+}
+.modal-iframe-wrap iframe {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  border: none;
+}
+.modal-title {
+  padding: 14px 18px;
+  font-size: .9rem;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+/* Fallback search link */
+.yt-fallback {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: #1a1d27;
+  border: 1px solid #2d3148;
+  border-radius: 14px;
+  padding: 24px;
+  margin-bottom: 24px;
+  text-decoration: none;
+  transition: border .2s;
+}
+.yt-fallback:hover { border-color: #ef4444; }
+.yt-fallback .yt-icon { font-size: 2.5rem; flex-shrink: 0; }
+.yt-fallback .yt-text strong { display: block; color: #e2e8f0; font-size: .95rem; margin-bottom: 4px; }
+.yt-fallback .yt-text span { color: #64748b; font-size: .82rem; }
+.yt-fallback .yt-arrow { margin-left: auto; color: #6366f1; font-size: 1.2rem; }
+
+@media(max-width: 768px) {
+  .tips-strip { grid-template-columns: 1fr 1fr; }
+  .video-grid { grid-template-columns: 1fr; }
+}
+</style>
+{% endblock %}
+{% block body %}
+{% from "sidebar.html" import sidebar %}
+<div class="app">
+  {{ sidebar('video-guide') }}
+  <div class="main">
+
+    <!-- Hero search -->
+    <div class="vg-hero">
+      <div style="font-size:1.5rem;font-weight:700;color:#f1f5f9;margin-bottom:6px">🎬 Video Guide</div>
+      <div style="color:#64748b;font-size:.9rem;margin-bottom:20px">Search any exercise — get real tutorial videos + expert tips instantly</div>
+      <div class="vg-search-wrap">
+        <input id="vg-input" placeholder="e.g. Pull-up, Deadlift, Plank, Bicep Curl..." onkeydown="if(event.key==='Enter')searchVideos()"/>
+        <button onclick="searchVideos()" id="vg-btn">🔍 Search</button>
+      </div>
+      <div class="quick-tags">
+        <span style="font-size:.78rem;color:#475569;align-self:center">Popular:</span>
+        <span class="quick-tag" onclick="quickSearch('Pull up')">Pull Up</span>
+        <span class="quick-tag" onclick="quickSearch('Deadlift')">Deadlift</span>
+        <span class="quick-tag" onclick="quickSearch('Squat')">Squat</span>
+        <span class="quick-tag" onclick="quickSearch('Bench Press')">Bench Press</span>
+        <span class="quick-tag" onclick="quickSearch('Plank')">Plank</span>
+        <span class="quick-tag" onclick="quickSearch('Bicep Curl')">Bicep Curl</span>
+        <span class="quick-tag" onclick="quickSearch('Push Up')">Push Up</span>
+        <span class="quick-tag" onclick="quickSearch('Shoulder Press')">Shoulder Press</span>
+        <span class="quick-tag" onclick="quickSearch('Lunges')">Lunges</span>
+        <span class="quick-tag" onclick="quickSearch('Burpees')">Burpees</span>
+      </div>
+    </div>
+
+    <!-- Loading state -->
+    <div class="vg-loading" id="vg-loading">
+      <span class="pulse-icon">🎬</span>
+      <div style="font-size:1rem;font-weight:600;color:#e2e8f0">Finding the best tutorials...</div>
+      <div class="tip-rotate" id="vg-tip-text">Loading tips...</div>
+    </div>
+
+    <!-- Results -->
+    <div id="vg-results"></div>
+
+    <!-- Video modal -->
+    <div class="modal-overlay" id="vg-modal" onclick="closeModal(event)">
+      <div class="modal-box">
+        <button class="modal-close" onclick="closeModal()">✕</button>
+        <div class="modal-iframe-wrap">
+          <iframe id="modal-iframe" src="" allowfullscreen allow="autoplay; encrypted-media"></iframe>
+        </div>
+        <div class="modal-title" id="modal-title"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+
+const loadingTips = [
+  '💡 Proper form prevents injury — always prioritize technique over weight.',
+  '🔥 Compound exercises burn more calories than isolation moves.',
+  '💧 Stay hydrated — even 2% dehydration reduces performance by 10%.',
+  '😴 Muscles grow during sleep — aim for 7-8 hours every night.',
+  '📈 Progressive overload is the #1 driver of muscle growth.',
+  '🧘 Warm up for 5-10 mins before any workout session.',
+  '⏱️ Rest 60-90 seconds between sets for hypertrophy.',
+  '🥗 Eat protein within 30 mins post-workout for best recovery.',
+];
+let tipTimer, tipIdx = 0;
+
+function quickSearch(term) {
+  document.getElementById('vg-input').value = term;
+  searchVideos();
+}
+
+function startLoading() {
+  const el = document.getElementById('vg-loading');
+  const tipEl = document.getElementById('vg-tip-text');
+  el.style.display = 'block';
+  document.getElementById('vg-results').innerHTML = '';
+  tipIdx = 0;
+  tipEl.textContent = loadingTips[0];
+  tipTimer = setInterval(function() {
+    tipIdx = (tipIdx + 1) % loadingTips.length;
+    tipEl.style.opacity = '0';
+    setTimeout(function() {
+      tipEl.textContent = loadingTips[tipIdx];
+      tipEl.style.opacity = '1';
+    }, 300);
+  }, 2500);
+}
+
+function stopLoading() {
+  clearInterval(tipTimer);
+  document.getElementById('vg-loading').style.display = 'none';
+}
+
+async function searchVideos() {
+  const q = document.getElementById('vg-input').value.trim();
+  if (!q) return;
+  const btn = document.getElementById('vg-btn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Searching...';
+  startLoading();
+
+  const r = await apiFetch('/videos/search?q=' + encodeURIComponent(q));
+  btn.disabled = false;
+  btn.textContent = '🔍 Search';
+  stopLoading();
+
+  if (!r || !r.ok) {
+    document.getElementById('vg-results').innerHTML =
+      '<div class="card" style="color:#f87171;text-align:center;padding:32px">❌ Could not fetch results. Please try again.</div>';
+    return;
+  }
+  const data = await r.json();
+  renderResults(data);
+}
+
+function renderResults(data) {
+  const el = document.getElementById('vg-results');
+  let html = '';
+
+  // Section header
+  html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">' +
+    '<div style="font-size:1.1rem;font-weight:700;color:#f1f5f9">Results for</div>' +
+    '<span style="background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;padding:3px 14px;border-radius:20px;font-size:.85rem;font-weight:600">' + esc(data.query) + '</span>' +
+    '</div>';
+
+  // Tips strip
+  if (data.tips && data.tips.length) {
+    html += '<div class="tips-strip">';
+    data.tips.forEach(function(tip, i) {
+      html += '<div class="tip-card">' +
+        '<div class="tip-num">' + (i + 1) + '</div>' +
+        '<div class="tip-text">' + esc(tip) + '</div>' +
+        '</div>';
+    });
+    html += '</div>';
+  }
+
+  // Videos
+  const videos = data.videos || [];
+  const hasEmbeds = videos.some(function(v) { return v.embed_url; });
+
+  if (hasEmbeds) {
+    html += '<div style="font-size:.8rem;font-weight:600;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px">📺 Tutorial Videos</div>';
+    html += '<div class="video-grid">';
+    videos.forEach(function(v) {
+      const thumb = v.thumbnail || 'https://img.youtube.com/vi/' + v.video_id + '/mqdefault.jpg';
+      html += '<div class="video-card" onclick="openModal(\'' + esc(v.embed_url) + '\', \'' + esc(v.title).replace(/'/g, "\\'") + '\')">' +
+        '<div class="video-thumb">' +
+          '<img src="' + thumb + '" alt="' + esc(v.title) + '" loading="lazy">' +
+          '<div class="play-overlay">▶</div>' +
+        '</div>' +
+        '<div class="video-info">' +
+          '<div class="video-title">' + esc(v.title) + '</div>' +
+          '<div class="video-meta">' +
+            '<span class="video-channel">📺 ' + esc(v.channel) + '</span>' +
+            (v.published ? '<span class="video-date">' + v.published + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<a href="' + esc(v.url) + '" target="_blank" class="watch-btn" onclick="event.stopPropagation()">↗ Open on YouTube</a>' +
+      '</div>';
+    });
+    html += '</div>';
+  } else {
+    // Fallback — no API key, show YouTube search link
+    const v = videos[0];
+    html += '<a href="' + esc(v.url) + '" target="_blank" class="yt-fallback">' +
+      '<div class="yt-icon">▶️</div>' +
+      '<div class="yt-text">' +
+        '<strong>' + esc(v.title) + '</strong>' +
+        '<span>Click to search YouTube for "' + esc(data.query) + '" exercise tutorials</span>' +
+      '</div>' +
+      '<div class="yt-arrow">→</div>' +
+    '</a>' +
+    '<div style="background:#1e1b4b;border:1px solid #3730a3;border-radius:10px;padding:12px 16px;font-size:.82rem;color:#a5b4fc;margin-bottom:24px">' +
+      '💡 <strong>Want embedded videos?</strong> Add a free YouTube Data API key to your <code>.env</code> as <code>YOUTUBE_API_KEY</code>. ' +
+      'Get one free at <a href="https://console.cloud.google.com/" target="_blank" style="color:#818cf8">console.cloud.google.com</a> (10,000 requests/day free).' +
+    '</div>';
+  }
+
+  el.innerHTML = html;
+}
+
+function openModal(embedUrl, title) {
+  document.getElementById('modal-iframe').src = embedUrl + '?autoplay=1&rel=0';
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('vg-modal').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeModal(e) {
+  if (e && e.target !== document.getElementById('vg-modal') && !e.target.classList.contains('modal-close')) return;
+  document.getElementById('modal-iframe').src = '';
+  document.getElementById('vg-modal').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') closeModal({ target: document.getElementById('vg-modal') });
+});
+
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+</script>
+{% endblock %}

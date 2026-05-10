@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% block title %}Admin — GymGenAI{% endblock %}
+{% block body %}
+{% from "sidebar.html" import sidebar %}
+<div class="app">
+  {{ sidebar('admin') }}
+  <div class="main">
+    <div class="page-title">Admin Dashboard</div>
+
+    <!-- Tabs -->
+    <div style="display:flex;gap:4px;margin-bottom:24px;background:#1a1d27;padding:4px;border-radius:10px;width:fit-content">
+      <button class="tab-btn active" onclick="showTab('analytics')">Analytics</button>
+      <button class="tab-btn" onclick="showTab('members')">Members</button>
+      <button class="tab-btn" onclick="showTab('plans')">Plans</button>
+      <button class="tab-btn" onclick="showTab('offers')">Offers</button>
+    </div>
+
+    <!-- Analytics -->
+    <div id="tab-analytics">
+      <div class="grid-3" id="analytics-stats">
+        <div class="stat"><div class="val" id="a-total">—</div><div class="lbl">Total Members</div></div>
+        <div class="stat"><div class="val" id="a-trial">—</div><div class="lbl">Active Trials</div></div>
+        <div class="stat"><div class="val" id="a-paid">—</div><div class="lbl">Paid Members</div></div>
+      </div>
+    </div>
+
+    <!-- Members -->
+    <div id="tab-members" style="display:none">
+      <div class="card">
+        <h3>Members</h3>
+        <div style="display:flex;gap:8px;margin-bottom:16px">
+          <input id="member-search" placeholder="Search name or email..." style="flex:1;padding:8px 12px;background:#252840;border:1px solid #2d3148;border-radius:8px;color:#e2e8f0;outline:none" oninput="loadMembers()"/>
+        </div>
+        <div id="members-table"><div style="color:#64748b">Loading...</div></div>
+      </div>
+    </div>
+
+    <!-- Plans -->
+    <div id="tab-plans" style="display:none">
+      <div class="card">
+        <h3>Create Plan</h3>
+        <div class="grid-2">
+          <div class="form-group"><label>Name</label><input id="plan-name" placeholder="Pro Monthly"/></div>
+          <div class="form-group"><label>Price (cents)</label><input id="plan-price" type="number" placeholder="1999"/></div>
+          <div class="form-group"><label>Currency</label><input id="plan-currency" value="USD"/></div>
+          <div class="form-group"><label>Billing Period</label>
+            <select id="plan-period"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select>
+          </div>
+          <div class="form-group" style="grid-column:span 2"><label>Description</label><input id="plan-desc" placeholder="Full access to all features"/></div>
+        </div>
+        <button class="btn btn-primary" onclick="createPlan()">Create Plan</button>
+        <div id="plan-msg" class="alert" style="display:none;margin-top:12px"></div>
+      </div>
+      <div class="card">
+        <h3>All Plans</h3>
+        <div id="plans-table"><div style="color:#64748b">Loading...</div></div>
+      </div>
+    </div>
+
+    <!-- Offers -->
+    <div id="tab-offers" style="display:none">
+      <div class="card">
+        <h3>Create Offer</h3>
+        <div class="grid-2">
+          <div class="form-group"><label>Title</label><input id="offer-title" placeholder="Summer Sale"/></div>
+          <div class="form-group"><label>Description</label><input id="offer-desc" placeholder="50% off Pro plan"/></div>
+          <div class="form-group"><label>Starts At</label><input id="offer-start" type="datetime-local"/></div>
+          <div class="form-group"><label>Ends At</label><input id="offer-end" type="datetime-local"/></div>
+        </div>
+        <button class="btn btn-primary" onclick="createOffer()">Create Offer</button>
+        <div id="offer-msg" class="alert" style="display:none;margin-top:12px"></div>
+      </div>
+      <div class="card">
+        <h3>All Offers</h3>
+        <div id="offers-table"><div style="color:#64748b">Loading...</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();requireAdmin();
+
+function showTab(name){
+  ['analytics','members','plans','offers'].forEach(t=>{
+    document.getElementById('tab-'+t).style.display=t===name?'block':'none';
+  });
+  document.querySelectorAll('.tab-btn').forEach((b,i)=>{
+    b.classList.toggle('active',['analytics','members','plans','offers'][i]===name);
+  });
+  if(name==='members')loadMembers();
+  if(name==='plans')loadPlans();
+  if(name==='offers')loadOffers();
+}
+
+// Analytics
+async function loadAnalytics(){
+  const r=await apiFetch('/admin/analytics/summary');
+  if(!r)return;
+  const d=await r.json();
+  document.getElementById('a-total').textContent=d.total_members;
+  document.getElementById('a-trial').textContent=d.active_trials;
+  document.getElementById('a-paid').textContent=d.active_paid;
+}
+
+// Members
+async function loadMembers(){
+  const q=document.getElementById('member-search').value;
+  const r=await apiFetch('/admin/members?search='+encodeURIComponent(q));
+  if(!r)return;
+  const d=await r.json();
+  document.getElementById('members-table').innerHTML=`
+    <div style="color:#64748b;font-size:.85rem;margin-bottom:8px">Total: ${d.total}</div>
+    <table><thead><tr><th>Name</th><th>Email</th><th>Joined</th></tr></thead><tbody>
+      ${d.items.map(u=>`<tr>
+        <td>${u.name}</td><td>${u.email}</td>
+        <td>${new Date(u.created_at).toLocaleDateString()}</td>
+      </tr>`).join('')}
+    </tbody></table>`;
+}
+
+// Plans
+async function loadPlans(){
+  const r=await apiFetch('/admin/plans');
+  if(!r)return;
+  const plans=await r.json();
+  document.getElementById('plans-table').innerHTML=`<table><thead><tr><th>Name</th><th>Price</th><th>Period</th><th>Status</th></tr></thead><tbody>
+    ${plans.map(p=>`<tr>
+      <td>${p.name}</td>
+      <td>$${(p.price_cents/100).toFixed(2)} ${p.currency}</td>
+      <td>${p.billing_period}</td>
+      <td><span class="badge ${p.is_active?'badge-green':'badge-red'}">${p.is_active?'Active':'Inactive'}</span></td>
+    </tr>`).join('')}
+  </tbody></table>`;
+}
+
+async function createPlan(){
+  const msg=document.getElementById('plan-msg');msg.style.display='none';
+  const body={
+    name:document.getElementById('plan-name').value,
+    description:document.getElementById('plan-desc').value||null,
+    price_cents:parseInt(document.getElementById('plan-price').value)||0,
+    currency:document.getElementById('plan-currency').value||'USD',
+    billing_period:document.getElementById('plan-period').value,
+    is_active:true,
+  };
+  const r=await apiFetch('/admin/plans',{method:'POST',body:JSON.stringify(body)});
+  if(!r)return;
+  if(r.ok){msg.className='alert alert-success';msg.textContent='Plan created!';msg.style.display='block';loadPlans();}
+  else{const d=await r.json();msg.className='alert alert-error';msg.textContent=d.detail||'Error';msg.style.display='block';}
+}
+
+// Offers
+async function loadOffers(){
+  const r=await apiFetch('/admin/offers');
+  if(!r)return;
+  const offers=await r.json();
+  document.getElementById('offers-table').innerHTML=offers.length?`<table><thead><tr><th>Title</th><th>Starts</th><th>Ends</th><th>Status</th></tr></thead><tbody>
+    ${offers.map(o=>`<tr>
+      <td>${o.title}</td>
+      <td>${new Date(o.starts_at).toLocaleDateString()}</td>
+      <td>${new Date(o.ends_at).toLocaleDateString()}</td>
+      <td><span class="badge ${o.is_active?'badge-green':'badge-red'}">${o.is_active?'Active':'Inactive'}</span></td>
+    </tr>`).join('')}
+  </tbody></table>`:'<div style="color:#64748b">No offers yet.</div>';
+}
+
+async function createOffer(){
+  const msg=document.getElementById('offer-msg');msg.style.display='none';
+  const body={
+    title:document.getElementById('offer-title').value,
+    description:document.getElementById('offer-desc').value||null,
+    starts_at:new Date(document.getElementById('offer-start').value).toISOString(),
+    ends_at:new Date(document.getElementById('offer-end').value).toISOString(),
+    is_active:true,
+  };
+  const r=await apiFetch('/admin/offers',{method:'POST',body:JSON.stringify(body)});
+  if(!r)return;
+  if(r.ok){msg.className='alert alert-success';msg.textContent='Offer created!';msg.style.display='block';loadOffers();}
+  else{const d=await r.json();msg.className='alert alert-error';msg.textContent=d.detail||'Error';msg.style.display='block';}
+}
+
+// Tab button styles
+document.querySelectorAll('.tab-btn').forEach(b=>{
+  b.style.cssText='padding:8px 16px;border:none;border-radius:7px;cursor:pointer;font-size:.85rem;font-weight:600;background:transparent;color:#64748b;transition:all .2s';
+  b.addEventListener('mouseenter',()=>{if(!b.classList.contains('active'))b.style.color='#e2e8f0'});
+  b.addEventListener('mouseleave',()=>{if(!b.classList.contains('active'))b.style.color='#64748b'});
+});
+document.querySelectorAll('.tab-btn.active').forEach(b=>{b.style.background='#6366f1';b.style.color='#fff'});
+document.addEventListener('click',e=>{
+  if(e.target.classList.contains('tab-btn')){
+    document.querySelectorAll('.tab-btn').forEach(b=>{b.style.background='transparent';b.style.color='#64748b'});
+    e.target.style.background='#6366f1';e.target.style.color='#fff';
+  }
+});
+
+loadAnalytics();
+</script>
+{% endblock %}

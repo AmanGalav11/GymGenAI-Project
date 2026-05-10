@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+{% block title %}Exercises — GymGenAI{% endblock %}
+{% block body %}
+{% from "sidebar.html" import sidebar %}
+<div class="app">
+  {{ sidebar('exercises') }}
+  <div class="main">
+    <div class="page-title">🏋️ Exercise Explorer</div>
+
+    <div class="card">
+      <p style="color:#64748b;font-size:.9rem;margin-bottom:16px">Search by muscle group, goal, or fitness level. Click any exercise to see how to perform it.</p>
+      <!-- Quick picks -->
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">
+        <span style="font-size:.8rem;color:#64748b;align-self:center">Quick:</span>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Abs')">Abs</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Chest')">Chest</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Back')">Back</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Legs')">Legs</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Arms')">Arms</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Shoulders')">Shoulders</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Cardio')">Cardio</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('HIIT')">HIIT</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Glutes')">Glutes</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Yoga')">Yoga</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Beginner full body')">Beginner</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('Weight loss')">Weight Loss</button>
+        <button class="btn btn-secondary btn-sm" style="font-size:.78rem;padding:5px 12px" onclick="quickSearch('No equipment home')">No Equipment</button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <input id="ex-search" placeholder="e.g. abs, chest, beginner back, weight loss, no equipment..." style="flex:1;padding:10px 14px;background:#252840;border:1px solid #2d3148;border-radius:8px;color:#e2e8f0;font-size:.9rem;outline:none" onkeydown="if(event.key==='Enter')searchExercises()"/>
+        <button class="btn btn-primary" onclick="searchExercises()" id="ex-btn">Search</button>
+      </div>
+    </div>
+
+    <div id="ex-status" style="display:none;font-size:.82rem;padding:10px 16px;border-radius:8px;margin-bottom:12px"></div>
+    <div id="ex-results"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+
+function quickSearch(term) {
+  document.getElementById('ex-search').value = term;
+  searchExercises();
+}
+
+async function searchExercises() {
+  const q = document.getElementById('ex-search').value.trim();
+  if (!q) return;
+  const btn = document.getElementById('ex-btn');
+  const status = document.getElementById('ex-status');
+  btn.disabled = true;
+  btn.textContent = '⏳ Searching...';
+  status.style.display = 'block';
+  status.style.background = 'none';
+  status.style.padding = '0';
+  status.innerHTML = `
+    <div style="background:#1a1d27;border:1px solid #2d3148;border-radius:12px;padding:32px;text-align:center">
+      <div style="font-size:2.5rem;margin-bottom:12px;animation:bounce 0.8s infinite alternate">🏋️</div>
+      <div style="font-size:1rem;font-weight:600;color:#e2e8f0;margin-bottom:6px">Finding your exercises...</div>
+      <div style="font-size:.85rem;color:#64748b;margin-bottom:20px" id="ex-tip-text">Loading tips...</div>
+      <div style="display:flex;justify-content:center;gap:6px">
+        <div style="width:8px;height:8px;background:#6366f1;border-radius:50%;animation:dot 1.2s infinite"></div>
+        <div style="width:8px;height:8px;background:#6366f1;border-radius:50%;animation:dot 1.2s 0.2s infinite"></div>
+        <div style="width:8px;height:8px;background:#6366f1;border-radius:50%;animation:dot 1.2s 0.4s infinite"></div>
+      </div>
+    </div>
+    <style>
+      @keyframes bounce{from{transform:translateY(0)}to{transform:translateY(-10px)}}
+      @keyframes dot{0%,100%{opacity:.2;transform:scale(.8)}50%{opacity:1;transform:scale(1.2)}}
+    </style>`;
+  const tips = [
+    '💡 Consistency beats intensity — even 20 mins daily makes a difference!',
+    '💧 Stay hydrated — drink water before, during and after exercise.',
+    '🧘 Warm up for 5 mins before any workout to prevent injury.',
+    '😴 Muscles grow during rest — sleep 7-8 hours for best results.',
+    '🥗 Fuel your workout — eat a light meal 1-2 hours before training.',
+    '📈 Progressive overload is key — gradually increase weight or reps.',
+    '🔥 HIIT burns more calories in less time than steady cardio.',
+    '🧠 Mind-muscle connection — focus on the muscle you are working.',
+  ];
+  let tipIdx = 0;
+  const tipEl = document.getElementById('ex-tip-text');
+  if (tipEl) tipEl.textContent = tips[tipIdx];
+  window._tipTimer = setInterval(function() {
+    tipIdx = (tipIdx + 1) % tips.length;
+    const t = document.getElementById('ex-tip-text');
+    if (t) t.textContent = tips[tipIdx];
+  }, 2000);
+  document.getElementById('ex-results').innerHTML = '';
+
+  const r = await apiFetch('/exercises/search?q=' + encodeURIComponent(q));
+  btn.disabled = false;
+  btn.textContent = 'Search';
+  clearInterval(window._tipTimer);
+  if (!r || !r.ok) {
+    status.style.background = '#2d0a0a';
+    status.style.color = '#fca5a5';
+    status.style.padding = '10px 16px';
+    status.innerHTML = '❌ Could not fetch exercises. Try again.';
+    return;
+  }
+  const exercises = await r.json();
+  status.style.display = 'none';
+  renderExercises(exercises);
+}
+
+const diffColor = { Beginner: '#34d399', Intermediate: '#fbbf24', Advanced: '#f87171' };
+
+function getExerciseImage(name, muscle, imgId) {
+  const el = document.getElementById(imgId);
+  if (!el) return;
+  const q = encodeURIComponent(name + ' ' + muscle + ' exercise');
+  apiFetch('/exercises/image?q=' + q).then(function(r) {
+    if (!r || !r.ok) { el.innerHTML = fallbackImg(); return; }
+    r.blob().then(function(blob) {
+      const url = URL.createObjectURL(blob);
+      el.innerHTML = '<img src="' + url + '" alt="' + esc(name) + '" style="width:100%;height:200px;object-fit:cover;border-radius:8px;display:block">';
+    });
+  }).catch(function() { el.innerHTML = fallbackImg(); });
+}
+
+function hashCode(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) { h = Math.imul(31, h) + str.charCodeAt(i) | 0; }
+  return h;
+}
+
+function fallbackImg() {
+  return '<div style="width:100%;height:200px;background:#1a1d27;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
+    '<div style="font-size:3rem">🏋️</div>' +
+    '<div style="font-size:.75rem;color:#475569;margin-top:8px">Image unavailable</div></div>';
+}
+
+function renderExercises(list) {
+  const el = document.getElementById('ex-results');
+  if (!list.length) {
+    el.innerHTML = '<div class="card" style="color:#64748b">No exercises found. Try a different search.</div>';
+    return;
+  }
+  let html = '';
+  list.forEach(function(e, i) {
+    const dc = diffColor[e.difficulty] || '#94a3b8';
+    let howTo = '';
+    (e.how_to || []).forEach(function(s, n) {
+      howTo += '<div style="display:flex;gap:10px;margin-bottom:8px;font-size:.88rem;color:#cbd5e1">' +
+        '<span style="color:#6366f1;font-weight:700;min-width:20px;font-size:1rem">' + (n + 1) + '.</span>' +
+        '<span>' + esc(s) + '</span></div>';
+    });
+    let benefits = '';
+    (e.benefits || []).forEach(function(b) {
+      benefits += '<div style="display:flex;gap:8px;margin-bottom:8px;font-size:.88rem;color:#cbd5e1">' +
+        '<span style="color:#10b981;font-size:1rem">✓</span><span>' + esc(b) + '</span></div>';
+    });
+    const tip = e.tips
+      ? '<div style="margin-top:12px;padding:12px;background:#0f1117;border-radius:8px;border-left:3px solid #f59e0b">' +
+        '<div style="font-size:.75rem;color:#f59e0b;font-weight:600;margin-bottom:4px">💡 PRO TIP</div>' +
+        '<div style="font-size:.85rem;color:#94a3b8">' + esc(e.tips) + '</div></div>'
+      : '';
+
+    html += '<div class="card" style="margin-bottom:16px;padding:20px">' +
+      '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+        '<div style="flex:1">' +
+          '<div style="font-size:1.05rem;font-weight:700;color:#e2e8f0;margin-bottom:8px">' + esc(e.name) + '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+            '<span style="font-size:.75rem;background:#1e3a5f;color:#60a5fa;padding:3px 12px;border-radius:20px">' + esc(e.muscle_group) + '</span>' +
+            '<span style="font-size:.75rem;background:#1a1d27;color:' + dc + ';padding:3px 12px;border-radius:20px;border:1px solid ' + dc + '">' + esc(e.difficulty) + '</span>' +
+            '<span style="font-size:.78rem;color:#64748b;padding:3px 0">💪 ' + esc(e.equipment || 'No equipment') + '</span>' +
+            '<span style="font-size:.78rem;color:#64748b;padding:3px 0">⏱️ ' + esc(e.duration) + '</span>' +
+            '<span style="font-size:.78rem;color:#f59e0b;padding:3px 0">🔥 ' + esc(e.calories_burned) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<button onclick="toggleCard(' + i + ', \'' + esc(e.name).replace(/'/g, "\\'") + '\', \'' + esc(e.muscle_group).replace(/'/g, "\\'") + '\')" id="toggle-' + i + '" style="background:#252840;border:1px solid #2d3148;color:#94a3b8;padding:7px 16px;border-radius:8px;cursor:pointer;font-size:.82rem;white-space:nowrap">▼ Details</button>' +
+      '</div>' +
+      '<div id="card-' + i + '" style="display:none;margin-top:16px;padding-top:16px;border-top:1px solid #2d3148">' +
+        '<div style="display:grid;grid-template-columns:220px 1fr 1fr;gap:20px">' +
+          '<div>' +
+            '<div style="font-size:.8rem;font-weight:600;color:#94a3b8;margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em">📸 Reference</div>' +
+            '<div id="img-' + i + '" style="width:100%;height:200px;background:#1a1d27;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#2d3148;font-size:2rem">⏳</div>' +
+          '</div>' +
+          '<div>' +
+            '<div style="font-size:.8rem;font-weight:600;color:#6366f1;margin-bottom:10px;text-transform:uppercase;letter-spacing:.06em">📋 How to Perform</div>' +
+            howTo +
+          '</div>' +
+          '<div>' +
+            '<div style="font-size:.8rem;font-weight:600;color:#10b981;margin-bottom:10px;text-transform:uppercase;letter-spacing:.06em">✅ Benefits</div>' +
+            benefits + tip +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  });
+  el.innerHTML = html;
+}
+
+function toggleCard(i, name, muscle) {
+  const card = document.getElementById('card-' + i);
+  const btn = document.getElementById('toggle-' + i);
+  const open = card.style.display === 'none';
+  card.style.display = open ? 'block' : 'none';
+  btn.textContent = open ? '▲ Hide' : '▼ Details';
+  btn.style.color = open ? '#a5b4fc' : '#94a3b8';
+  if (open) {
+    const imgEl = document.getElementById('img-' + i);
+    if (imgEl && imgEl.textContent === '⏳') {
+      imgEl.innerHTML = '<div style="width:100%;height:200px;background:#1a1d27;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
+        '<div class="spinner"></div><div style="font-size:.75rem;color:#475569;margin-top:10px">Generating image...</div></div>';
+      getExerciseImage(name, muscle, 'img-' + i);
+    }
+  }
+}
+
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+</script>
+{% endblock %}

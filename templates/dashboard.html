@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — GymGenAI{% endblock %}
+{% block body %}
+{% from "sidebar.html" import sidebar %}
+<div class="app">
+  {{ sidebar('dashboard') }}
+  <div class="main">
+    <div class="page-title">Dashboard</div>
+
+    <div class="grid-4" id="stats-row">
+      <div class="stat"><div class="val" id="s-cal">—</div><div class="lbl">Target Calories</div></div>
+      <div class="stat"><div class="val" id="s-protein">—</div><div class="lbl">Protein (g)</div></div>
+      <div class="stat"><div class="val" id="s-carbs">—</div><div class="lbl">Carbs (g)</div></div>
+      <div class="stat"><div class="val" id="s-fats">—</div><div class="lbl">Fats (g)</div></div>
+    </div>
+
+    <div class="grid-2" style="margin-top:20px">
+      <div class="card">
+        <h3>Today's Intake</h3>
+        <div style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;font-size:.85rem;color:#94a3b8;margin-bottom:4px">
+            <span>Calories</span><span id="p-cal-txt">0 / —</span>
+          </div>
+          <div class="progress-wrap"><div class="progress-bar" id="p-cal" style="width:0%"></div></div>
+        </div>
+        <div style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;font-size:.85rem;color:#94a3b8;margin-bottom:4px">
+            <span>Protein</span><span id="p-pro-txt">0 / —</span>
+          </div>
+          <div class="progress-wrap"><div class="progress-bar" id="p-pro" style="width:0%;background:linear-gradient(90deg,#10b981,#34d399)"></div></div>
+        </div>
+        <div style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;font-size:.85rem;color:#94a3b8;margin-bottom:4px">
+            <span>Carbs</span><span id="p-carb-txt">0 / —</span>
+          </div>
+          <div class="progress-wrap"><div class="progress-bar" id="p-carb" style="width:0%;background:linear-gradient(90deg,#f59e0b,#fbbf24)"></div></div>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:.85rem;color:#94a3b8;margin-bottom:4px">
+            <span>Fats</span><span id="p-fat-txt">0 / —</span>
+          </div>
+          <div class="progress-wrap"><div class="progress-bar" id="p-fat" style="width:0%;background:linear-gradient(90deg,#ef4444,#f87171)"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Membership</h3>
+        <div id="membership-info" style="color:#94a3b8;font-size:.9rem">Loading...</div>
+        <div style="margin-top:16px">
+          <a href="/ui/meals" class="btn btn-primary btn-sm">Log Meal</a>
+          &nbsp;
+          <a href="/ui/chat" class="btn btn-secondary btn-sm">Ask AI Coach</a>
+          &nbsp;
+          <a href="/ui/membership" class="btn btn-secondary btn-sm">Membership</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Today's Meals</h3>
+      <div id="meals-list"><div style="color:#64748b">Loading...</div></div>
+    </div>
+
+
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+const today = new Date().toISOString().split('T')[0];
+let targets = {};
+
+async function load() {
+  const [tr, mr, memr] = await Promise.all([
+    apiFetch('/targets'),
+    apiFetch('/meals?date=' + today),
+    apiFetch('/membership'),
+  ]);
+  if (!tr) return;
+  targets = await tr.json();
+  const meals = await mr.json();
+  const mem = await memr.json();
+
+  // compute today's totals
+  let cal = 0, pro = 0, carb = 0, fat = 0;
+  meals.forEach(m => {
+    if (m.totals_cache) {
+      cal += m.totals_cache.kcal || 0;
+      pro += m.totals_cache.protein_g || 0;
+      carb += m.totals_cache.carbs_g || 0;
+      fat += m.totals_cache.fats_g || 0;
+    }
+  });
+
+  const tc = targets.target_calories || 0;
+  const tp = targets.protein_g || 0;
+  const tcarb = targets.carbs_g || 0;
+  const tf = targets.fats_g || 0;
+  const pct = (v, t) => t ? Math.min(100, Math.round(v / t * 100)) : 0;
+
+  if (tc) {
+    document.getElementById('s-cal').textContent = Math.round(cal) + ' / ' + Math.round(tc);
+    document.getElementById('s-protein').textContent = Math.round(pro) + ' / ' + Math.round(tp) + 'g';
+    document.getElementById('s-carbs').textContent = Math.round(carb) + ' / ' + Math.round(tcarb) + 'g';
+    document.getElementById('s-fats').textContent = Math.round(fat) + ' / ' + Math.round(tf) + 'g';
+    document.querySelector('#stats-row .stat:nth-child(1) .lbl').textContent = 'Calories (today)';
+    document.querySelector('#stats-row .stat:nth-child(2) .lbl').textContent = 'Protein (today)';
+    document.querySelector('#stats-row .stat:nth-child(3) .lbl').textContent = 'Carbs (today)';
+    document.querySelector('#stats-row .stat:nth-child(4) .lbl').textContent = 'Fats (today)';
+  } else {
+    document.getElementById('stats-row').innerHTML =
+      '<div class="stat" style="grid-column:1/-1;text-align:center;padding:20px">' +
+      '<div style="color:#f59e0b;font-size:.95rem;margin-bottom:8px">⚠️ Complete your profile to see calorie & macro targets</div>' +
+      '<a href="/ui/profile" class="btn btn-primary btn-sm">Complete Profile</a></div>';
+  }
+
+  // progress bars
+  document.getElementById('p-cal-txt').textContent = Math.round(cal) + ' / ' + Math.round(tc) + ' kcal';
+  document.getElementById('p-pro-txt').textContent = Math.round(pro) + ' / ' + Math.round(tp) + ' g';
+  document.getElementById('p-carb-txt').textContent = Math.round(carb) + ' / ' + Math.round(tcarb) + ' g';
+  document.getElementById('p-fat-txt').textContent = Math.round(fat) + ' / ' + Math.round(tf) + ' g';
+  document.getElementById('p-cal').style.width = pct(cal, tc) + '%';
+  document.getElementById('p-pro').style.width = pct(pro, tp) + '%';
+  document.getElementById('p-carb').style.width = pct(carb, tcarb) + '%';
+  document.getElementById('p-fat').style.width = pct(fat, tf) + '%';
+
+  // membership
+  const statusMap = { trial: 'badge-yellow', active: 'badge-green', canceled: 'badge-red' };
+  document.getElementById('membership-info').innerHTML =
+    '<div style="margin-bottom:8px">Status: <span class="badge ' + (statusMap[mem.status] || 'badge-blue') + '">' + mem.status + '</span></div>' +
+    '<div style="color:#64748b;font-size:.85rem">Trial ends: ' + (mem.trial_end_date || '—') + '</div>';
+
+  // meals list
+  const ml = document.getElementById('meals-list');
+  if (!meals.length) {
+    ml.innerHTML = '<div style="color:#64748b;font-size:.9rem">No meals logged today. <a href="/ui/meals" style="color:#6366f1">Log one now</a></div>';
+    return;
+  }
+  let rows = '';
+  meals.forEach(m => {
+    rows += '<tr>' +
+      '<td style="text-transform:capitalize">' + m.meal_type + '</td>' +
+      '<td>' + new Date(m.logged_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '</td>' +
+      '<td>' + (m.totals_cache ? Math.round(m.totals_cache.kcal || 0) + ' kcal' : '—') + '</td>' +
+      '<td>' + (m.totals_cache ? Math.round(m.totals_cache.protein_g || 0) + 'g' : '—') + '</td>' +
+      '</tr>';
+  });
+  ml.innerHTML = '<table><thead><tr><th>Type</th><th>Time</th><th>Calories</th><th>Protein</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+
+// ── Exercise Explorer ──────────────────────────────────────
+let exVisible = false;
+
+function openExercises() {
+  const section = document.getElementById('exercise-section');
+  section.style.display = 'block';
+  exVisible = true;
+  document.getElementById('ex-toggle-btn').textContent = 'Hide';
+  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function toggleExercise() {
+  exVisible = !exVisible;
+  document.getElementById('ex-body').style.display = exVisible ? 'block' : 'none';
+  document.getElementById('ex-toggle-btn').textContent = exVisible ? 'Hide' : 'Show';
+}
+
+function quickSearch(term) {
+  document.getElementById('ex-search').value = term;
+  searchExercises();
+}
+
+async function searchExercises() {
+  const q = document.getElementById('ex-search').value.trim();
+  if (!q) return;
+  const btn = document.getElementById('ex-btn');
+  const status = document.getElementById('ex-status');
+  btn.disabled = true;
+  btn.textContent = '⏳ Searching...';
+  status.style.display = 'block';
+  status.style.background = '#1e1b4b';
+  status.style.color = '#a5b4fc';
+  status.textContent = 'Finding exercises for "' + q + '"...';
+  document.getElementById('ex-results').innerHTML = '';
+
+  const r = await apiFetch('/exercises/search?q=' + encodeURIComponent(q));
+  btn.disabled = false;
+  btn.textContent = 'Search';
+  if (!r || !r.ok) {
+    status.style.background = '#2d0a0a';
+    status.style.color = '#fca5a5';
+    status.textContent = 'Could not fetch exercises. Try again.';
+    return;
+  }
+  const exercises = await r.json();
+  status.style.display = 'none';
+  renderExercises(exercises);
+}
+
+const diffColor = { Beginner: '#34d399', Intermediate: '#fbbf24', Advanced: '#f87171' };
+
+function renderExercises(list) {
+  const el = document.getElementById('ex-results');
+  if (!list.length) {
+    el.innerHTML = '<div style="color:#64748b">No exercises found. Try a different search.</div>';
+    return;
+  }
+  let html = '';
+  list.forEach(function(e, i) {
+    const dc = diffColor[e.difficulty] || '#94a3b8';
+    let howTo = '';
+    (e.how_to || []).forEach(function(s, n) {
+      howTo += '<div style="display:flex;gap:8px;margin-bottom:6px;font-size:.85rem;color:#cbd5e1">' +
+        '<span style="color:#6366f1;font-weight:700;min-width:18px">' + (n + 1) + '.</span>' +
+        '<span>' + esc(s) + '</span></div>';
+    });
+    let benefits = '';
+    (e.benefits || []).forEach(function(b) {
+      benefits += '<div style="display:flex;gap:8px;margin-bottom:6px;font-size:.85rem;color:#cbd5e1">' +
+        '<span style="color:#10b981">✓</span><span>' + esc(b) + '</span></div>';
+    });
+    const tip = e.tips
+      ? '<div style="margin-top:10px;padding:10px;background:#1a1d27;border-radius:8px;border-left:3px solid #f59e0b">' +
+        '<div style="font-size:.75rem;color:#f59e0b;font-weight:600;margin-bottom:4px">💡 PRO TIP</div>' +
+        '<div style="font-size:.82rem;color:#94a3b8">' + esc(e.tips) + '</div></div>'
+      : '';
+
+    html += '<div style="background:#0f1117;border:1px solid #2d3148;border-radius:12px;padding:18px;margin-bottom:14px">' +
+      '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+        '<div>' +
+          '<div style="font-size:1rem;font-weight:700;color:#e2e8f0;margin-bottom:6px">' + esc(e.name) + '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+            '<span style="font-size:.75rem;background:#1e3a5f;color:#60a5fa;padding:2px 10px;border-radius:20px">' + esc(e.muscle_group) + '</span>' +
+            '<span style="font-size:.75rem;background:#1a1d27;color:' + dc + ';padding:2px 10px;border-radius:20px;border:1px solid ' + dc + '">' + esc(e.difficulty) + '</span>' +
+            '<span style="font-size:.75rem;color:#64748b">💪 ' + esc(e.equipment || 'No equipment') + '</span>' +
+            '<span style="font-size:.75rem;color:#64748b">⏱️ ' + esc(e.duration) + '</span>' +
+            '<span style="font-size:.75rem;color:#f59e0b">🔥 ' + esc(e.calories_burned) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<button onclick="toggleCard(' + i + ')" id="toggle-' + i + '" style="background:#252840;border:none;color:#94a3b8;padding:6px 14px;border-radius:8px;cursor:pointer;font-size:.8rem;white-space:nowrap">▼ Details</button>' +
+      '</div>' +
+      '<div id="card-' + i + '" style="display:none;margin-top:14px">' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">' +
+          '<div>' +
+            '<div style="font-size:.8rem;font-weight:600;color:#6366f1;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em">How to Perform</div>' +
+            howTo +
+          '</div>' +
+          '<div>' +
+            '<div style="font-size:.8rem;font-weight:600;color:#10b981;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em">Benefits</div>' +
+            benefits + tip +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  });
+  el.innerHTML = html;
+}
+
+function toggleCard(i) {
+  const card = document.getElementById('card-' + i);
+  const btn = document.getElementById('toggle-' + i);
+  const open = card.style.display === 'none';
+  card.style.display = open ? 'block' : 'none';
+  btn.textContent = open ? '▲ Hide' : '▼ Details';
+}
+
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+load();
+// real-time update when meal is logged/deleted from meals page
+window.addEventListener('storage', function(e) {
+  if (e.key === 'meal_update') load();
+});
+// refresh when tab becomes visible
+document.addEventListener('visibilitychange', function() {
+  if (document.visibilityState === 'visible') load();
+});
+setInterval(load, 30000);
+</script>
+{% endblock %}

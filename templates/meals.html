@@ -1,0 +1,476 @@
+{% extends "base.html" %}
+{% block title %}Meals — GymGenAI{% endblock %}
+{% block body %}
+{% from "sidebar.html" import sidebar %}
+<div class="app">
+  {{ sidebar('meals') }}
+  <div class="main">
+    <div class="page-title">Meal Logger</div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Log a Meal</h3>
+
+        <!-- Tab toggle -->
+        <div style="display:flex;gap:8px;margin-bottom:16px">
+          <button class="btn btn-primary btn-sm" id="tab-search" onclick="switchTab('search')">Search Food</button>
+          <button class="btn btn-secondary btn-sm" id="tab-custom" onclick="switchTab('custom')">Add Custom Food</button>
+        </div>
+
+        <!-- Search tab -->
+        <div id="panel-search">
+          <div class="form-group">
+            <label>Search Food</label>
+            <input id="food-search" placeholder="e.g. chicken, oats, soya chunks..." oninput="searchFood()"/>
+          </div>
+          <div id="food-results" style="margin-bottom:12px;max-height:180px;overflow-y:auto"></div>
+          <div id="selected-food" style="display:none;background:#252840;border-radius:8px;padding:12px;margin-bottom:12px;font-size:.85rem;color:#94a3b8"></div>
+          <div class="form-group">
+            <label>Quantity (g / ml)</label>
+            <input id="quantity-g" type="number" value="100" min="1" step="1" oninput="updatePreview()"/>
+          </div>
+          <div id="macro-preview" style="display:none;background:#1a1d27;border-radius:8px;padding:10px;margin-bottom:12px;font-size:.85rem;color:#94a3b8"></div>
+        </div>
+
+        <!-- Custom food tab -->
+        <div id="panel-custom" style="display:none">
+          <div class="form-group">
+            <label>Food Name</label>
+            <div style="display:flex;gap:8px">
+              <input id="custom-name" placeholder="e.g. Roti, Milk, Soya Chunks, Almonds..." style="flex:1"/>
+              <button class="btn btn-secondary btn-sm" onclick="fetchNutrition()" id="fetch-btn" style="white-space:nowrap">🔍 Fetch</button>
+            </div>
+          </div>
+          <div id="fetch-status" style="display:none;font-size:.82rem;margin-bottom:10px;padding:8px 12px;border-radius:8px"></div>
+          <div id="custom-fields" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="form-group" style="grid-column:1/-1">
+              <label id="qty-label">Quantity</label>
+              <div style="display:flex;gap:8px">
+                <input id="custom-qty" type="number" value="100" min="0.1" step="0.1" style="flex:1" oninput="updateCustomPreview()"/>
+                <select id="custom-unit" style="width:110px;padding:10px 8px;background:#252840;border:1px solid #2d3148;border-radius:8px;color:#e2e8f0;font-size:.9rem;outline:none" onchange="onUnitChange()">
+                  <option value="g">g (grams)</option>
+                  <option value="ml">ml (millilitres)</option>
+                  <option value="pcs">pieces / count</option>
+                </select>
+              </div>
+              <div id="piece-weight-row" style="display:none;margin-top:6px;font-size:.8rem;color:#64748b">
+                1 piece = <input id="piece-weight" type="number" value="30" min="1" step="1"
+                  style="width:60px;padding:4px 8px;background:#252840;border:1px solid #2d3148;border-radius:6px;color:#e2e8f0;font-size:.8rem;outline:none"
+                  oninput="updateCustomPreview()"/> g &nbsp;<span id="piece-hint" style="color:#6366f1"></span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Calories <span style="color:#64748b;font-size:.75rem">(per 100g/ml)</span></label>
+              <input id="custom-kcal" type="number" placeholder="e.g. 336" min="0" oninput="updateCustomPreview()"/>
+            </div>
+            <div class="form-group">
+              <label>Protein <span style="color:#64748b;font-size:.75rem">(per 100g/ml)</span></label>
+              <input id="custom-protein" type="number" placeholder="e.g. 52" min="0" step="0.1" oninput="updateCustomPreview()"/>
+            </div>
+            <div class="form-group">
+              <label>Carbs <span style="color:#64748b;font-size:.75rem">(per 100g/ml)</span></label>
+              <input id="custom-carbs" type="number" placeholder="e.g. 33" min="0" step="0.1" oninput="updateCustomPreview()"/>
+            </div>
+            <div class="form-group">
+              <label>Fats <span style="color:#64748b;font-size:.75rem">(per 100g/ml)</span></label>
+              <input id="custom-fats" type="number" placeholder="e.g. 0.5" min="0" step="0.1" oninput="updateCustomPreview()"/>
+            </div>
+          </div>
+          <div id="custom-preview" style="display:none;background:#1a1d27;border-radius:8px;padding:10px;margin-bottom:12px;font-size:.85rem;color:#94a3b8"></div>
+        </div>
+
+        <!-- Common fields -->
+        <div class="form-group">
+          <label>Meal Type</label>
+          <select id="meal-type">
+            <option value="breakfast">Breakfast</option>
+            <option value="lunch">Lunch</option>
+            <option value="dinner">Dinner</option>
+            <option value="snack" selected>Snack</option>
+          </select>
+        </div>
+        <button class="btn btn-primary btn-full" onclick="logMeal()">Log Meal</button>
+        <div id="log-msg" class="alert" style="display:none;margin-top:12px"></div>
+      </div>
+
+      <div class="card">
+        <h3>Today's Log</h3>
+        <div style="display:flex;gap:8px;margin-bottom:16px;align-items:center">
+          <button class="btn btn-secondary btn-sm" onclick="shiftDate(-1)">&#8592;</button>
+          <input id="date-filter" type="date" style="flex:1;padding:8px 12px;background:#252840;border:1px solid #2d3148;border-radius:8px;color:#e2e8f0;outline:none" onchange="loadMealsWithNames()"/>
+          <button class="btn btn-secondary btn-sm" onclick="shiftDate(1)">&#8594;</button>
+          <button class="btn btn-secondary btn-sm" onclick="loadMealsWithNames()">Go</button>
+        </div>
+        <div id="meals-table"><div style="color:#64748b">Loading...</div></div>
+        <div id="daily-totals" style="margin-top:12px;padding-top:12px;border-top:1px solid #2d3148;font-size:.85rem;color:#94a3b8"></div>
+      </div>
+    </div>
+
+    <!-- Weekly History -->
+    <div class="card" style="margin-top:0">
+      <h3>📅 Last 7 Days Summary</h3>
+      <div id="weekly-summary"><div style="color:#64748b">Loading...</div></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+let selectedFood = null;
+let activeTab = 'search';
+document.getElementById('date-filter').value = new Date().toISOString().split('T')[0];
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.getElementById('panel-search').style.display = tab === 'search' ? 'block' : 'none';
+  document.getElementById('panel-custom').style.display = tab === 'custom' ? 'block' : 'none';
+  document.getElementById('tab-search').className = tab === 'search' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+  document.getElementById('tab-custom').className = tab === 'custom' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+}
+
+let searchTimer;
+function searchFood() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    const q = document.getElementById('food-search').value.trim();
+    if (q.length < 1) { document.getElementById('food-results').innerHTML = ''; return; }
+    const r = await apiFetch('/foods?query=' + encodeURIComponent(q));
+    if (!r) return;
+    const foods = await r.json();
+    const el = document.getElementById('food-results');
+    if (!foods.length) {
+      el.innerHTML = '<div style="color:#64748b;font-size:.85rem;padding:8px">No results — try "Add Custom Food" tab</div>';
+      return;
+    }
+    el.innerHTML = foods.map(f => `
+      <div onclick="selectFood(${JSON.stringify(f).replace(/"/g,'&quot;')})"
+        style="padding:8px 12px;border-radius:6px;cursor:pointer;font-size:.85rem;border:1px solid #2d3148;margin-bottom:4px;background:#1a1d27"
+        onmouseover="this.style.background='#252840'" onmouseout="this.style.background='#1a1d27'">
+        <strong style="color:#e2e8f0">${f.name}</strong>
+        <span style="color:#64748b;margin-left:8px">${f.kcal_per_serv} kcal / ${f.serving_qty}${f.serving_unit}</span><br>
+        <span style="color:#94a3b8;font-size:.8rem">P: ${f.protein_g}g &nbsp; C: ${f.carbs_g}g &nbsp; F: ${f.fats_g}g &nbsp; (per ${f.serving_qty}${f.serving_unit})</span>
+      </div>`).join('');
+  }, 300);
+}
+
+function selectFood(f) {
+  selectedFood = f;
+  document.getElementById('food-results').innerHTML = '';
+  document.getElementById('food-search').value = f.name;
+  document.getElementById('selected-food').style.display = 'block';
+  document.getElementById('selected-food').innerHTML = `
+    <strong style="color:#e2e8f0">${f.name}</strong>
+    <span style="float:right;cursor:pointer;color:#ef4444" onclick="clearFood()">&#10005;</span><br>
+    <span style="color:#64748b;font-size:.8rem">Per ${f.serving_qty}${f.serving_unit}: ${f.kcal_per_serv} kcal &nbsp;|&nbsp; P: ${f.protein_g}g &nbsp;|&nbsp; C: ${f.carbs_g}g &nbsp;|&nbsp; F: ${f.fats_g}g</span>`;
+  updatePreview();
+}
+
+function clearFood() {
+  selectedFood = null;
+  document.getElementById('selected-food').style.display = 'none';
+  document.getElementById('food-search').value = '';
+  document.getElementById('macro-preview').style.display = 'none';
+}
+
+function updatePreview() {
+  if (!selectedFood) return;
+  const qty = parseFloat(document.getElementById('quantity-g').value) || 100;
+  const ratio = qty / selectedFood.serving_qty;
+  const kcal = (selectedFood.kcal_per_serv * ratio).toFixed(1);
+  const p = (selectedFood.protein_g * ratio).toFixed(1);
+  const c = (selectedFood.carbs_g * ratio).toFixed(1);
+  const f = (selectedFood.fats_g * ratio).toFixed(1);
+  const el = document.getElementById('macro-preview');
+  el.style.display = 'block';
+  el.innerHTML = `For <strong style="color:#e2e8f0">${qty}g</strong>: &nbsp;
+    <strong style="color:#f59e0b">${kcal} kcal</strong> &nbsp;|&nbsp;
+    P: <strong style="color:#6ee7b7">${p}g</strong> &nbsp;|&nbsp;
+    C: <strong style="color:#93c5fd">${c}g</strong> &nbsp;|&nbsp;
+    F: <strong style="color:#fca5a5">${f}g</strong>`;
+}
+
+function onUnitChange() {
+  const unit = document.getElementById('custom-unit').value;
+  const isPcs = unit === 'pcs';
+  document.getElementById('piece-weight-row').style.display = isPcs ? 'block' : 'none';
+  const label = document.getElementById('qty-label');
+  label.textContent = unit === 'g' ? 'Quantity (grams)' : unit === 'ml' ? 'Quantity (millilitres)' : 'Quantity (pieces / count)';
+  updateCustomPreview();
+}
+
+function getEffectiveGrams() {
+  const qty = parseFloat(document.getElementById('custom-qty').value) || 0;
+  const unit = document.getElementById('custom-unit').value;
+  if (unit === 'pcs') {
+    const pw = parseFloat(document.getElementById('piece-weight').value) || 30;
+    return qty * pw;
+  }
+  return qty; // g and ml both scale per 100
+}
+
+function updateCustomPreview() {
+  const qty = parseFloat(document.getElementById('custom-qty').value) || 0;
+  const unit = document.getElementById('custom-unit').value;
+  const grams = getEffectiveGrams();
+  const ratio = grams / 100;
+  const kcal = ((parseFloat(document.getElementById('custom-kcal').value) || 0) * ratio).toFixed(1);
+  const p = ((parseFloat(document.getElementById('custom-protein').value) || 0) * ratio).toFixed(1);
+  const c = ((parseFloat(document.getElementById('custom-carbs').value) || 0) * ratio).toFixed(1);
+  const f = ((parseFloat(document.getElementById('custom-fats').value) || 0) * ratio).toFixed(1);
+  const unitLabel = unit === 'pcs' ? `${qty} piece${qty !== 1 ? 's' : ''} (${grams.toFixed(0)}g)` : `${qty}${unit}`;
+  const el = document.getElementById('custom-preview');
+  el.style.display = 'block';
+  el.innerHTML = `For <strong style="color:#e2e8f0">${unitLabel}</strong>: &nbsp;
+    <strong style="color:#f59e0b">${kcal} kcal</strong> &nbsp;|&nbsp;
+    P: <strong style="color:#6ee7b7">${p}g</strong> &nbsp;|&nbsp;
+    C: <strong style="color:#93c5fd">${c}g</strong> &nbsp;|&nbsp;
+    F: <strong style="color:#fca5a5">${f}g</strong>`;
+}
+
+async function fetchNutrition() {
+  const name = document.getElementById('custom-name').value.trim();
+  const qty = parseFloat(document.getElementById('custom-qty').value) || 100;
+  if (!name) { showFetchStatus('Please enter a food name first.', 'error'); return; }
+  const btn = document.getElementById('fetch-btn');
+  btn.disabled = true; btn.textContent = '⏳ Fetching...';
+  showFetchStatus(`Looking up nutrition for "${name}"...`, 'info');
+
+  const r = await apiFetch('/foods/lookup?name=' + encodeURIComponent(name) + '&qty=' + qty);
+  btn.disabled = false; btn.textContent = '🔍 Fetch';
+  if (!r || !r.ok) { showFetchStatus('Could not fetch nutrition. Enter values manually.', 'error'); return; }
+
+  const data = await r.json();
+  document.getElementById('custom-kcal').value = data.kcal_per_100;
+  document.getElementById('custom-protein').value = data.protein_per_100;
+  document.getElementById('custom-carbs').value = data.carbs_per_100;
+  document.getElementById('custom-fats').value = data.fats_per_100;
+
+  // Auto-set unit and piece weight from AI suggestion
+  const unitSel = document.getElementById('custom-unit');
+  if (data.suggested_unit === 'ml') {
+    unitSel.value = 'ml';
+  } else if (data.suggested_unit === 'pcs' && data.weight_per_piece) {
+    unitSel.value = 'pcs';
+    document.getElementById('piece-weight').value = data.weight_per_piece;
+    document.getElementById('piece-hint').textContent = data.piece_label || '';
+  } else {
+    unitSel.value = 'g';
+  }
+  onUnitChange();
+
+  const grams = getEffectiveGrams();
+  const ratio = grams / 100;
+  const kcalForQty = (data.kcal_per_100 * ratio).toFixed(1);
+  const pForQty = (data.protein_per_100 * ratio).toFixed(1);
+  const cForQty = (data.carbs_per_100 * ratio).toFixed(1);
+  const fForQty = (data.fats_per_100 * ratio).toFixed(1);
+  const unitSuffix = unitSel.value === 'pcs' ? `${qty} piece${qty!==1?'s':''} (${grams.toFixed(0)}g)` : `${qty}${unitSel.value}`;
+  showFetchStatus(`✅ "${data.name}" — for ${unitSuffix}: ${kcalForQty} kcal | P: ${pForQty}g | C: ${cForQty}g | F: ${fForQty}g`, 'success');
+  updateCustomPreview();
+}
+
+function showFetchStatus(msg, type) {
+  const el = document.getElementById('fetch-status');
+  el.style.display = 'block';
+  el.style.background = type === 'success' ? '#052e16' : type === 'error' ? '#2d0a0a' : '#1e1b4b';
+  el.style.color = type === 'success' ? '#6ee7b7' : type === 'error' ? '#fca5a5' : '#a5b4fc';
+  el.textContent = msg;
+}
+
+async function logMeal() {
+  const msg = document.getElementById('log-msg');
+  msg.style.display = 'none';
+  const meal_type = document.getElementById('meal-type').value;
+  let body = { meal_type, servings: 1, logged_at: new Date().toISOString() };
+
+  if (activeTab === 'search') {
+    if (!selectedFood) {
+      msg.className = 'alert alert-error'; msg.textContent = 'Please select a food first.'; msg.style.display = 'block'; return;
+    }
+    body.food_item_id = selectedFood.id;
+    body.quantity_g = parseFloat(document.getElementById('quantity-g').value) || 100;
+  } else {
+    const name = document.getElementById('custom-name').value.trim();
+    if (!name) {
+      msg.className = 'alert alert-error'; msg.textContent = 'Please enter a food name.'; msg.style.display = 'block'; return;
+    }
+    const unit = document.getElementById('custom-unit').value;
+    const qty = parseFloat(document.getElementById('custom-qty').value) || 100;
+    const grams = getEffectiveGrams();
+    const unitLabel = unit === 'pcs' ? `${qty} piece${qty!==1?'s':''}` : `${qty}${unit}`;
+    body.quantity_g = grams;
+    body.custom_json = {
+      name,
+      display_qty: unitLabel,
+      qty_g: grams,
+      kcal_per_100: parseFloat(document.getElementById('custom-kcal').value) || 0,
+      protein_per_100: parseFloat(document.getElementById('custom-protein').value) || 0,
+      carbs_per_100: parseFloat(document.getElementById('custom-carbs').value) || 0,
+      fats_per_100: parseFloat(document.getElementById('custom-fats').value) || 0,
+    };
+  }
+
+  const r = await apiFetch('/meals', { method: 'POST', body: JSON.stringify(body) });
+  if (!r) return;
+  if (r.ok) {
+    msg.className = 'alert alert-success'; msg.textContent = 'Meal logged! ✅'; msg.style.display = 'block';
+    clearFood();
+    document.getElementById('custom-name').value = '';
+    document.getElementById('custom-kcal').value = '';
+    document.getElementById('custom-protein').value = '';
+    document.getElementById('custom-carbs').value = '';
+    document.getElementById('custom-fats').value = '';
+    document.getElementById('custom-preview').style.display = 'none';
+    loadMealsWithNames();
+    loadWeeklySummary();
+    // notify dashboard to refresh
+    localStorage.setItem('meal_update', Date.now());
+  } else {
+    const d = await r.json();
+    msg.className = 'alert alert-error'; msg.textContent = d.detail || 'Error logging meal.'; msg.style.display = 'block';
+  }
+}
+
+async function loadMeals() {
+  const date = document.getElementById('date-filter').value;
+  const r = await apiFetch('/meals?date=' + date);
+  if (!r) return;
+  const meals = await r.json();
+  const el = document.getElementById('meals-table');
+  if (!meals.length) {
+    el.innerHTML = '<div style="color:#64748b;font-size:.9rem">No meals logged for this date.</div>';
+    document.getElementById('daily-totals').innerHTML = '';
+    return;
+  }
+  let cal = 0, pro = 0, carb = 0, fat = 0;
+  meals.forEach(m => {
+    if (m.totals_cache) {
+      cal += m.totals_cache.kcal || 0;
+      pro += m.totals_cache.protein_g || 0;
+      carb += m.totals_cache.carbs_g || 0;
+      fat += m.totals_cache.fats_g || 0;
+    }
+  });
+  el.innerHTML = `<table><thead><tr><th>Food</th><th>Type</th><th>Kcal</th><th>P</th><th>C</th><th>F</th><th></th></tr></thead><tbody>
+    ${meals.map(m => {
+      const name = m.custom_json?.name || '—';
+      const label = m.food_item_id ? '' : `<span style="font-size:.7rem;color:#6366f1;margin-left:4px">custom</span>`;
+      return `<tr>
+        <td>${m.food_item_id ? '🍽️' : '✏️'} ${name}${label}</td>
+        <td style="text-transform:capitalize">${m.meal_type}</td>
+        <td>${m.totals_cache ? Math.round(m.totals_cache.kcal || 0) : '—'}</td>
+        <td>${m.totals_cache ? Math.round(m.totals_cache.protein_g || 0) + 'g' : '—'}</td>
+        <td>${m.totals_cache ? Math.round(m.totals_cache.carbs_g || 0) + 'g' : '—'}</td>
+        <td>${m.totals_cache ? Math.round(m.totals_cache.fats_g || 0) + 'g' : '—'}</td>
+        <td><button class="btn btn-danger btn-sm" onclick="deleteMeal('${m.id}')">🗑️</button></td>
+      </tr>`;
+    }).join('')}
+  </tbody></table>`;
+  document.getElementById('daily-totals').innerHTML = `
+    Total: <strong style="color:#f59e0b">${Math.round(cal)} kcal</strong> &nbsp;|&nbsp;
+    P: <strong style="color:#6ee7b7">${Math.round(pro)}g</strong> &nbsp;|&nbsp;
+    C: <strong style="color:#93c5fd">${Math.round(carb)}g</strong> &nbsp;|&nbsp;
+    F: <strong style="color:#fca5a5">${Math.round(fat)}g</strong>`;
+}
+
+async function deleteMeal(id) {
+  if (!confirm('Delete this meal?')) return;
+  await apiFetch('/meals/' + id, { method: 'DELETE' });
+  loadMealsWithNames();
+  loadWeeklySummary();
+  localStorage.setItem('meal_update', Date.now());
+}
+
+function shiftDate(days) {
+  const el = document.getElementById('date-filter');
+  const d = new Date(el.value);
+  d.setDate(d.getDate() + days);
+  el.value = d.toISOString().split('T')[0];
+  loadMealsWithNames();
+}
+
+async function loadWeeklySummary() {
+  const el = document.getElementById('weekly-summary');
+  const rows = [];
+  const today = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const dateStr = d.toISOString().split('T')[0];
+    const r = await apiFetch('/meals?date=' + dateStr);
+    if (!r) continue;
+    const meals = await r.json();
+    let cal = 0, pro = 0, carb = 0, fat = 0;
+    meals.forEach(m => {
+      if (m.totals_cache) {
+        cal += m.totals_cache.kcal || 0;
+        pro += m.totals_cache.protein_g || 0;
+        carb += m.totals_cache.carbs_g || 0;
+        fat += m.totals_cache.fats_g || 0;
+      }
+    });
+    const label = i === 0 ? 'Today' : i === 1 ? 'Yesterday' : d.toLocaleDateString([], {weekday:'short', month:'short', day:'numeric'});
+    const hasData = meals.length > 0;
+    rows.push(`<tr style="${i===0?'background:#1e2235':''};cursor:pointer" onclick="document.getElementById('date-filter').value='${dateStr}';loadMealsWithNames()">
+      <td><strong style="color:${i===0?'#a5b4fc':'#e2e8f0'}">${label}</strong></td>
+      <td>${hasData ? Math.round(cal) + ' kcal' : '<span style="color:#64748b">—</span>'}</td>
+      <td>${hasData ? Math.round(pro) + 'g' : '<span style="color:#64748b">—</span>'}</td>
+      <td>${hasData ? Math.round(carb) + 'g' : '<span style="color:#64748b">—</span>'}</td>
+      <td>${hasData ? Math.round(fat) + 'g' : '<span style="color:#64748b">—</span>'}</td>
+      <td style="color:#64748b;font-size:.8rem">${meals.length} meal${meals.length!==1?'s':''}</td>
+    </tr>`);
+  }
+  el.innerHTML = `<table>
+    <thead><tr><th>Day</th><th>Calories</th><th>Protein</th><th>Carbs</th><th>Fats</th><th>Meals</th></tr></thead>
+    <tbody>${rows.join('')}</tbody>
+  </table>`;
+}
+
+async function loadMealsWithNames() {
+  const date = document.getElementById('date-filter').value;
+  const r = await apiFetch('/meals?date=' + date);
+  if (!r) return;
+  const meals = await r.json();
+  const el = document.getElementById('meals-table');
+  if (!meals.length) {
+    el.innerHTML = '<div style="color:#64748b;font-size:.9rem">No meals logged for this date.</div>';
+    document.getElementById('daily-totals').innerHTML = '';
+    return;
+  }
+  let cal = 0, pro = 0, carb = 0, fat = 0;
+  meals.forEach(m => {
+    if (m.totals_cache) {
+      cal += m.totals_cache.kcal || 0;
+      pro += m.totals_cache.protein_g || 0;
+      carb += m.totals_cache.carbs_g || 0;
+      fat += m.totals_cache.fats_g || 0;
+    }
+  });
+  el.innerHTML = `<table><thead><tr><th>Food</th><th>Type</th><th>Qty</th><th>Kcal</th><th>P</th><th>C</th><th>F</th><th></th></tr></thead><tbody>
+    ${meals.map(m => {
+      const isCustom = !m.food_item_id;
+      const name = isCustom ? (m.custom_json?.name || 'Custom') : (m.custom_json?.name || m.food_item_id);
+      const qty = m.custom_json?.display_qty || (m.custom_json?.qty_g ? m.custom_json.qty_g + 'g' : (m.servings + 'x'));
+      return `<tr>
+        <td>${isCustom ? '✏️' : '🍽️'} ${name}${isCustom ? '<span style="font-size:.7rem;color:#6366f1;margin-left:4px">custom</span>' : ''}</td>
+        <td style="text-transform:capitalize">${m.meal_type}</td>
+        <td style="color:#94a3b8">${qty}</td>
+        <td>${m.totals_cache ? Math.round(m.totals_cache.kcal || 0) : '—'}</td>
+        <td>${m.totals_cache ? Math.round(m.totals_cache.protein_g || 0) + 'g' : '—'}</td>
+        <td>${m.totals_cache ? Math.round(m.totals_cache.carbs_g || 0) + 'g' : '—'}</td>
+        <td>${m.totals_cache ? Math.round(m.totals_cache.fats_g || 0) + 'g' : '—'}</td>
+        <td><button class="btn btn-danger btn-sm" onclick="deleteMeal('${m.id}')">🗑️</button></td>
+      </tr>`;
+    }).join('')}
+  </tbody></table>`;
+  document.getElementById('daily-totals').innerHTML = `
+    Total: <strong style="color:#f59e0b">${Math.round(cal)} kcal</strong> &nbsp;|&nbsp;
+    P: <strong style="color:#6ee7b7">${Math.round(pro)}g</strong> &nbsp;|&nbsp;
+    C: <strong style="color:#93c5fd">${Math.round(carb)}g</strong> &nbsp;|&nbsp;
+    F: <strong style="color:#fca5a5">${Math.round(fat)}g</strong>`;
+}
+
+loadMealsWithNames();
+loadWeeklySummary();
+</script>
+{% endblock %}
